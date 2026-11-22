@@ -291,7 +291,7 @@ const ct=$('#ct');if(d.cat&&ct&&!edit)ct.value=d.cat;
 let m=ok.length?'Filled: '+ok.join(', ')+(miss.length?' · Not found: '+miss.join(', '):'')+'. Please check date, amount & invoice no before saving.':'Could not read anything useful. Try a clearer, flatter photo, or fill manually.';
 if(ok.length){const dp=dupOf(($('#no')||{}).value,($('#dt')||{}).value,Math.round(Number(($('#amt')||{}).value||0)*100),($('#shop')||{}).value,edit);if(dp)m+=' DUPLICATE? Already saved: '+dp.shop+' · '+dp.date+' · AED '+f(dp.amt)}
 SS(m)}
-async function scan(file){if(!file||scanning)return;scanning=1;let wk;
+async function scanOCR(file){if(!file||scanning)return;scanning=1;let wk;
 try{let L;
 if(isPdf(file)){SS('Reading PDF… (needs internet the first time)');const doc=await pdfDoc(file),t=await pdfText(doc);
 if(t.replace(/\s/g,'').length>60){applyScan(mergeParsed([parseBill(t)]));return}
@@ -307,6 +307,31 @@ if(!(d.date&&d.shop&&d.no&&d.amt)||d.suspect){pass=2;SS('Double-checking… pass
 applyScan(d)}
 catch(x){SS('Scan failed'+(navigator.onLine?'. Try a clearer photo.':': internet needed for the first scan.')+' You can fill manually.')}
 finally{try{await wk?.terminate()}catch(_){}scanning=0}}
+
+/* ===== AI bill scan (Gemini via Cloudflare Worker) + offline OCR fallback ===== */
+const AI_URL='https://scan.apfazal13.workers.dev';
+async function aiJpeg(file){let cv;
+if(isPdf(file)){const doc=await pdfDoc(file);cv=await pdfCanvas(doc,1600)}
+else{const L=await loadBM(file),k=Math.min(1,1500/Math.max(L.w,L.h));cv=document.createElement('canvas');cv.width=Math.round(L.w*k);cv.height=Math.round(L.h*k);const x=cv.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,cv.width,cv.height);x.drawImage(L.bm,0,0,cv.width,cv.height)}
+return cv.toDataURL('image/jpeg',.85).split(',')[1]}
+function aiToScan(j){if(Array.isArray(j))j=j[0];if(!j||typeof j!=='object')return null;
+let date=String(j.date||'').trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);date=date?okDate(+date[1],+date[2],+date[3])||'':'';
+let shop=String(j.shop||'').replace(/\s+/g,' ').trim();if(shop&&shop===shop.toUpperCase())shop=shop.toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());
+const no=String(j.invoice_no||j.no||'').trim();
+const a=parseFloat(String(j.total??'').replace(/[^0-9.]/g,''));const amt=a>0?a.toFixed(2):'';
+const names=Array.isArray(j.items)?j.items.map(i=>String((i&&i.name)||'').trim()).filter(Boolean):[];
+const desc=names.join(', ').slice(0,120);
+if(!(date||shop||no||amt||desc))return null;
+return{date,suspect:false,shop,no,amt,desc,cat:guessCat(names.join(' ')+' '+shop)}}
+async function scan(file){if(!file||scanning)return;
+if(navigator.onLine){scanning=1;let d=null;
+try{SS('⏳ Reading bill with AI…');const b64=await aiJpeg(file),ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),25000);
+try{const r=await fetch(AI_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:b64,mime:'image/jpeg'}),signal:ctl.signal});
+if(r.ok)d=aiToScan(await r.json())}finally{clearTimeout(tm)}}catch(_){d=null}
+scanning=0;
+if(d){applyScan(d);return}
+SS('AI scan unavailable · using offline scan…')}
+return scanOCR(file)}
 
 if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 </script>
