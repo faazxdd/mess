@@ -4,7 +4,7 @@ let EX=[],XR=null,XP=null,xdb;
 const xo=indexedDB.open('mess-exit',1);
 xo.onupgradeneeded=()=>xo.result.createObjectStore('ex',{keyPath:'id',autoIncrement:true});
 const xs=m=>xdb.transaction('ex',m).objectStore('ex');
-const xl=async()=>{EX=(await rq(xs('readonly').getAll())).sort((a,b)=>a.ts-b.ts);M.length=4;EX.filter(x=>x.type==='join').forEach(x=>M[x.member]=x.name);go()};
+const xl=async()=>{EX=(await rq(xs('readonly').getAll())).sort((a,b)=>a.ts-b.ts);M.length=4;EX.filter(x=>x.type==='join').forEach(x=>M[x.member]=String(x.name).replace(/[<>&"'`]/g,''));go()};
 const ids=()=>M.map((_,i)=>i);
 /* ---- joining date: stored on the member's own record. Added members: 'join' record (member). Original 4 members: 'mjoin' record (mid), set in Reports > Everyone ---- */
 const jdt=k=>{const r=EX.find(r=>(r.type==='join'&&r.member===k)||(r.type==='mjoin'&&r.mid===k));return r?r.date:''};
@@ -51,7 +51,7 @@ shr=()=>pdfOut(renderInv(monthDoc()),'Mess-Settlement-'+mon+'.pdf');
 
 /* ---- Members card ---- */
 const res=r=>r.fin>0?['GETS REFUND','pos']:r.fin<0?['NEEDS TO PAY','neg']:['SETTLED',''];
-const mcard=()=>`<div class="card np"><h3>Members</h3>${ids().filter(k=>vis(k,mcc())).map(k=>{const x=st(k);return `<div class="inv"><div class="row"><div><b>${M[k]}</b><div class="sm">${x?`<span class="neg">Left ${x[0]}</span>`:'<span class="pos">Active</span>'}</div></div><button class="mini alt" onclick="${x?'rst':'rem'}(${k})">${x?'Restore':'Remove'}</button></div></div>`}).join('')}${vx(mcc())}<button class="big" style="margin:10px 0" onclick="amb()">Add new member</button>${EX.filter(x=>x.type==='exit').reverse().map(x=>`<div class="inv" onclick="xv(${x.id})"><div class="row"><b>${M[x.member]} · ${x.date}</b><b class="${res(x)[1]}">AED ${f(Math.abs(x.fin))}</b></div><div class="sm">${res(x)[0]}</div></div>`).join('')}<div class="sm" style="text-align:center;margin-top:10px">App v17</div></div>`;
+const mcard=()=>`<div class="card np"><h3>Members</h3>${ids().filter(k=>vis(k,mcc())).map(k=>{const x=st(k);return `<div class="inv"><div class="row"><div><b>${M[k]}</b><div class="sm">${x?`<span class="neg">Left ${x[0]}</span>`:'<span class="pos">Active</span>'}</div></div><button class="mini alt" onclick="${x?'rst':'rem'}(${k})">${x?'Restore':'Remove'}</button></div></div>`}).join('')}${vx(mcc())}<button class="big" style="margin:10px 0" onclick="amb()">Add new member</button>${EX.filter(x=>x.type==='exit').reverse().map(x=>`<div class="inv" onclick="xv(${x.id})"><div class="row"><b>${M[x.member]} · ${x.date}</b><b class="${res(x)[1]}">AED ${f(Math.abs(x.fin))}</b></div><div class="sm">${res(x)[0]}</div></div>`).join('')}<div class="sm" style="text-align:center;margin-top:10px">App v18</div></div>`;
 
 /* ---- remove flow ---- */
 function rem(k){const lx=EX.filter(x=>x.type==='exit'&&x.member===k).pop(),d=lx?new Date(Date.parse(lx.date+'T00:00:00Z')+864e5).toISOString().slice(0,10):(all.map(i=>i.date).sort()[0]||today());
@@ -84,14 +84,27 @@ async function rsv(k){const d=$('#xrd').value,x=st(k);if(!d||d<=x[0])return aler
 /* ---- backup/restore also carries exit records ---- */
 bk=async()=>{const o=[];for(const i of all){const x={...i};if(i.photo)x.photo=await rd(i.photo);o.push(x)}await bout(new Blob([JSON.stringify({app:'mess-manager',v:1,data:o,ex:EX})],{type:'application/json'}),'mess-backup-'+today()+'.json')};
 async function bout(b,n){const mk=()=>{try{localStorage.setItem('lastBk',Date.now())}catch{}};const fl=new File([b],n,{type:'application/json'});try{if(navigator.canShare&&navigator.canShare({files:[fl]})){await navigator.share({files:[fl],title:n});mk();go();return}}catch(e){if(e&&e.name==='AbortError')return}dl(b,n);mk();toast('Backup saved');go()}
+/* backup validation: shape, dates, amounts. Runs BEFORE anything is cleared. */
+const DRE=/^\d{4}-\d{2}-\d{2}$/,MRE=/^\d{4}-\d{2}$/;
+const vbk=j=>{if(!j||j.app!=='mess-manager'||!Array.isArray(j.data))return 'Not a Mess Manager backup.';
+for(const i of j.data){if(!i||!DRE.test(String(i.date||''))||!Number.isInteger(i.amt)||i.amt<=0||i.amt>1e10||!Number.isInteger(i.payer)||i.payer<0||i.payer>11)return 'Invoice '+(i&&i.id)+' has an invalid date, amount or payer.';
+if(i.part!==undefined&&!(Array.isArray(i.part)&&i.part.every(k=>Number.isInteger(k)&&k>=0&&k<=11)))return 'Invoice '+i.id+' has an invalid split list.'}
+if(j.ex!==undefined){if(!Array.isArray(j.ex))return 'Member records are damaged.';
+for(const x of j.ex){if(!x||typeof x.type!=='string')return 'A member record is damaged.';
+if(x.date!==undefined&&!DRE.test(String(x.date)))return 'A member record has an invalid date.';
+if(x.type==='exit'&&x.from!==undefined&&!DRE.test(String(x.from)))return 'An exit record has an invalid start date.';
+for(const k of ['mon','next'])if(x[k]!==undefined&&!MRE.test(String(x[k])))return 'A month record is invalid.'}}
+return ''};
 const _rs=rs;
 rs=async f=>{if(!f)return;let j={},ok=0;try{j=JSON.parse(await f.text())}catch{}
+const bad=vbk(j);if(bad)return alert('Invalid backup file. Nothing was changed.\n'+bad);
 const a=window.alert;window.alert=m=>{if(m==='Restored.')ok=1;a(m)};await _rs(f);window.alert=a;
-if(ok)await new Promise((y,n)=>{const t=xdb.transaction('ex','readwrite'),s=t.objectStore('ex');s.clear();(j.ex||[]).forEach(x=>s.put(x));t.oncomplete=y;t.onerror=n}),await xl()};
+if(ok&&Array.isArray(j.ex))await new Promise((y,n)=>{const t=xdb.transaction('ex','readwrite'),s=t.objectStore('ex');s.clear();j.ex.forEach(x=>s.put(x));t.oncomplete=y;t.onerror=n}),await xl();
+else if(ok)alert('This backup has no member records, so your current member, exit and month records were kept.')};
 
 /* ---- add new member (shares only expenses from joining date) ---- */
 function amb(){$('#mc').innerHTML=`<h3>Add new member</h3><label>Name</label><input id="xnm" placeholder="e.g. RAFI"><label>Joining date</label><input id="xjd" type="date" value="${today()}"><p class="sm">They share only expenses dated from the joining date. Past invoices stay unchanged.</p><button class="big" onclick="asv()">Add member</button><button class="alt" style="width:100%;margin-top:10px" onclick="cm()">Cancel</button>`;$('#md').style.display='flex'}
-async function asv(){const n=$('#xnm').value.trim().toUpperCase(),d=$('#xjd').value;
+async function asv(){const n=$('#xnm').value.trim().toUpperCase().replace(/[<>&"'`]/g,''),d=$('#xjd').value;
 if(!n||!d)return alert('Enter a name and joining date.');
 if(M.some(x=>x.toUpperCase()===n))return alert('That name already exists.');
 if(M.length>=12)return alert('Maximum 12 members.');
@@ -145,13 +158,14 @@ add=()=>{const o=edit?all.find(i=>i.id===edit):null,d=o?o.date:today(),a=avail(d
 return _a().replace(/<label>Paid by<\/label><div class="pay">[\s\S]*?<\/div>/,()=>'<label>Paid by</label><div class="pay" id="ppb">'+ppl(a,o?o.payer:-1)+'</div>').replace('<input id="dt" type="date"','<input id="dt" type="date" onchange="spd()"').replace('<label>Invoice photo',()=>spb(a,sel)+'<label>Invoice photo')};
 function spd(){const d=$('#dt').value;if(!d)return;const o=edit?all.find(i=>i.id===edit):null,cp=document.querySelector('input[name=pp]:checked'),cur=[...document.querySelectorAll('input[name=sp]:checked')].map(x=>+x.value),a=avail(d,o),sel=edit?cur.filter(k=>a.includes(k)):dpart(d);$('#ppb').innerHTML=ppl(a,cp?+cp.value:-1);$('#spb').innerHTML=spi(a,sel)}
 save=async()=>{const g=i=>$('#'+i).value.trim(),a=Math.round(Number(g('amt'))*100),p=document.querySelector('input[name=pp]:checked'),sp=[...document.querySelectorAll('input[name=sp]:checked')].map(x=>+x.value).filter(k=>!jdt(k)||jdt(k)<=($('#dt')||{}).value);
-if(!g('dt')||!g('shop')||!(a>0)||!p)return alert('Please enter date, shop, an amount above 0, and who paid.');
+if(!g('dt')||!g('shop')||!(a>0&&a<=1e10)||!p)return alert('Please enter date, shop, an amount above 0, and who paid.');
 if(!sp.length)return alert('Select at least one member to split this bill between.');
 const dp=dupOf(g('no'),g('dt'),a,g('shop'),edit);if(dp&&!confirm('This looks like a duplicate of a saved invoice:\n'+dp.shop+' · '+dp.date+' · AED '+f(dp.amt)+(dp.no?' · #'+dp.no:'')+'\n\nSave anyway?'))return;
 const o=edit?{...all.find(i=>i.id===edit)}:{};Object.assign(o,{date:g('dt'),shop:g('shop'),no:g('no'),desc:g('ds'),amt:a,payer:+p.value,notes:g('nt'),cat:$('#ct').value,part:sp});
-let fl=$('#ph').files[0]||$('#ph2').files[0];if(fl&&isPdf(fl)){try{fl=await pdfToBlob(fl)}catch(_){fl=null;alert('Could not make a preview of the PDF (internet needed once). The invoice will be saved without the attachment.')}}if(fl)o.photo=fl;
+let fl=$('#ph').files[0]||$('#ph2').files[0];if(fl&&isPdf(fl)){try{fl=await pdfToBlob(fl)}catch(_){fl=null;alert('Could not make a preview of the PDF (internet needed once). The invoice will be saved without the attachment.')}}if(fl&&!isPdf(fl))fl=await shrink(fl);if(fl)o.photo=fl;
 try{await rq(tx('readwrite').put(o))}catch(x){return alert('Save failed: '+x)}
 edit=null;mon=o.date.slice(0,7);await load();view='hist';F={q:'',m:'',mo:mon,d:''};go();toast('Invoice saved ')};
+async function shrink(fl){if(!fl||!/^image\//.test(fl.type||'')||fl.size<1.5e6)return fl;try{const{bm,w,h}=await loadBM(fl),s=Math.min(1,2000/Math.max(w,h)),cv=document.createElement('canvas');cv.width=Math.round(w*s);cv.height=Math.round(h*s);cv.getContext('2d').drawImage(bm,0,0,cv.width,cv.height);const b=await new Promise(r=>cv.toBlob(r,'image/jpeg',.85));return b&&b.size<fl.size?b:fl}catch(_){return fl}}
 const _sh=show;
 show=id=>{_sh(id);const i=all.find(x=>x.id===id);if(i)$('#mc').innerHTML=$('#mc').innerHTML.replace('<br>Notes:','<br>Split between: <b>'+ids().filter(k=>pt(k,i)).map(k=>e(M[k])).join(', ')+'</b><br>Notes:')};
 const _rem=rem;
@@ -226,7 +240,8 @@ async function pdfOut(b,n){const fl=new File([b],n,{type:'application/pdf'});try
 const xpdf=()=>pdfOut(renderInv(finalDoc(XR)),'Final-Settlement-'+M[XR.member]+'-'+XR.date+'.pdf');
 
 /* ---- settlement: mark each payment as paid (stored with the member records, included in backups) ---- */
-async function mpaid(a,b,m){if(isClosed(mon))return alert(mlab(mon)+' is closed.');await rq(xs('readwrite').add({type:'paid',mon,from:a,to:b,amt:m,date:today(),ts:Date.now()}));await xl();toast('Marked as paid ')}
+let PBUSY=0;
+async function mpaid(a,b,m){if(isClosed(mon))return alert(mlab(mon)+' is closed.');if(PBUSY)return;if(EX.some(r=>r.type==='paid'&&r.mon===mon&&r.from===a&&r.to===b&&r.amt===m))return toast('Already marked as paid');PBUSY=1;try{await rq(xs('readwrite').add({type:'paid',mon,from:a,to:b,amt:m,date:today(),ts:Date.now()}));await xl();toast('Marked as paid ')}finally{PBUSY=0}}
 async function unpaid(id){const r=EX.find(x=>x.id===id);if(r&&isClosed(r.mon))return alert(mlab(r.mon)+' is closed. Reopen it first to change this.');await rq(xs('readwrite').delete(id));await xl();toast('Payment mark removed')}
 
 
