@@ -1,0 +1,96 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#291447"><title>Mess Report (view only)</title>
+<style>
+:root{--n:#EDE5FF;--bg:#160D2B}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{background:#160D2B;margin:0;-webkit-text-size-adjust:100%}
+body{margin:0;min-height:100vh;font:16px -apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;background:linear-gradient(180deg,#160D2B 0%,#21113D 50%,#2A1650 100%);color:var(--n);padding:env(safe-area-inset-top) 0 calc(30px + env(safe-area-inset-bottom));font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);background:#291447;z-index:30}
+header{background:linear-gradient(110deg,#291447 0%,#55258E 55%,#8955D9 100%);color:#fff;padding:17px 16px;font-weight:700;font-size:20px;box-shadow:0 4px 18px #0003}
+header .sm{color:#E0D2FA;font-weight:500;margin-left:6px}
+main{padding:14px;max-width:600px;margin:auto}
+.card{background:linear-gradient(145deg,#291447,#211137);border:1px solid #493365;border-radius:18px;padding:15px;margin:0 0 13px;box-shadow:0 5px 18px #0003;min-width:0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:13px}
+.grid .card{margin:0}
+.k{font-size:12px;color:#C2A9E9;text-transform:uppercase;letter-spacing:.05em}
+.v{font-size:20px;font-weight:800;margin-top:3px;word-break:break-word;color:#F5F0FF}
+.pos{color:#4ADE80}.neg{color:#FB7185}
+h3{margin:4px 0 12px;font-size:17px;color:#E9D5FF}
+select{width:100%;font:16px inherit;font-family:inherit;padding:13px;border:1px solid #594078;border-radius:12px;background:#1C1030;color:#F5F0FF;margin:4px 0 13px;color-scheme:dark}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.row>*{min-width:0}
+.bar{height:14px;background:#392451;border-radius:7px;overflow:hidden;margin:4px 0 10px}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,#7138B8,#B99AFF);border-radius:7px}
+.cols{display:flex;align-items:flex-end;gap:6px;height:110px}
+.cols div{flex:1;text-align:center;font-size:10px;color:#D8C2F8}
+.cols i{display:block;background:linear-gradient(180deg,#B99AFF,#7138B8);border-radius:6px 6px 0 0;min-height:2px}
+.inv{padding:12px 0;border-bottom:1px solid #493365}.inv:last-child{border:0}
+.sm{font-size:13px;color:#B9A5D2}
+.sc{padding:10px 12px;border-radius:12px;margin-bottom:10px;background:#291447;border-left:5px solid}
+.neg2{border-color:#FB7185}.pos2{border-color:#4ADE80}
+.tr{padding:10px 0 4px;border-top:1px solid #49336599}
+.pst{margin-top:4px}
+.badge{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;padding:3px 10px;border-radius:999px;background:#392451;color:#E9D5FF}
+.badge.ok{background:#14532d;color:#bbf7d0}
+.foot{text-align:center;margin:6px 0 0}
+@media (prefers-reduced-motion:no-preference){main>*{animation:up .35s ease both}}
+@keyframes up{from{opacity:0;transform:translateY(8px)}}
+</style></head><body>
+<header>Mess Report <span class="sm">view only</span></header>
+<main id="app"><div class="card"><p class="sm">Loading…</p></div></main>
+<script>
+const API='https://share.apfazal13.workers.dev';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const f=n=>((n||0)/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const MN=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const mlab=m=>MN[+m.slice(5)-1]+' '+m.slice(0,4);
+const bal=x=>!x?'<span class="sm">Balanced</span>':x<0?`<span class="neg">Owes · AED ${f(-x)}</span>`:`<span class="pos">Gets back · AED ${f(x)}</span>`;
+const ago=t=>{const s=Math.max(0,Math.round((Date.now()-t)/1000));if(s<60)return 'just now';const m=Math.round(s/60);if(m<60)return m+' min ago';const h=Math.round(m/60);return h<24?h+' h ago':new Date(t).toLocaleDateString()};
+const card=h=>`<div class="card">${h}</div>`;
+let KEY=new URLSearchParams(location.search).get('k')||'',S=null,month='',status='',lastSig='';
+try{if(KEY)localStorage.setItem('mv_key',KEY);else KEY=localStorage.getItem('mv_key')||'';S=JSON.parse(localStorage.getItem('mv_snap')||'null')}catch(_){}
+
+function view(force){
+ const el=$('#app');
+ const sig=[S&&S.updated,month,status,KEY].join('|');
+ if(!force&&sig===lastSig)return;lastSig=sig;
+ if(!KEY){el.innerHTML=card('<h3>Link not valid</h3><p class="sm">Please open the full link that Fazal sent you.</p>');return}
+ if(!S||!S.data){el.innerHTML=card('<h3>Mess Report</h3><p class="sm">'+esc(status||'Loading…')+'</p>');return}
+ const D=S.data,names=D.names||[],months=Object.keys(D.months||{}).sort();
+ if(!months.length){el.innerHTML=card('<h3>Mess Report</h3><p class="sm">No invoices yet.</p>');return}
+ if(!month||!D.months[month])month=D.months[D.cur]?D.cur:months[months.length-1];
+ const m=D.months[month],n=names.length,P=i=>m.p[i]||0,B=i=>m.bal[i]||0,SH=i=>m.sh[i]||0,H=i=>!!(m.hide&&m.hide[i]);
+ const idx=[...Array(n).keys()],shown=idx.filter(i=>!H(i)),mx=Math.max(...idx.map(P),1);
+ const opts=months.slice().reverse().map(x=>`<option value="${x}" ${x===month?'selected':''}>${mlab(x)}</option>`).join('');
+ const grid=`<div class="grid"><div class="card"><div class="k">Total expenses</div><div class="v">AED ${f(m.total)}</div></div><div class="card"><div class="k">Invoices</div><div class="v">${m.count}</div></div><div class="card"><div class="k">Average share</div><div class="v">AED ${f(m.avg)}</div></div><div class="card"><div class="k">Members</div><div class="v">${m.active}</div></div></div>`;
+ const spend=card('<h3>Spending by member</h3>'+shown.map(i=>`<div class="row"><b>${esc(names[i])}</b><span>AED ${f(P(i))}</span></div><div class="bar"><i style="width:${P(i)/mx*100}%"></i></div>`).join(''));
+ const who=card('<h3>Who gets and who owes</h3>'+shown.map(i=>`<div class="row inv"><b>${esc(names[i])}</b>${bal(B(i))}</div>`).join(''));
+ const by={};(m.tr||[]).forEach(x=>(by[x.from]=by[x.from]||[]).push(x));
+ const st=x=>x.st==='paid'?`<span class="badge ok">Paid${x.on?' · '+esc(x.on):''}</span>`:x.st==='carried'?`<span class="badge">Carried to ${esc(x.on?mlab(x.on):'next month')}</span>`:'<span class="badge">Not paid yet</span>';
+ const pay=Object.keys(by).map(i=>{const l=by[i],t=l.reduce((a,x)=>a+x.amt,0);return `<div class="sc neg2"><div class="row"><b>${esc(names[i])}</b><b class="neg">AED ${f(t)}</b></div><div class="sm" style="margin:2px 0 6px">Needs to pay</div>${l.map(x=>`<div class="tr"><div class="row"><span><span class="sm">to</span> <b>${esc(names[x.to])}</b></span><b>AED ${f(x.amt)}</b></div><div class="pst">${st(x)}</div></div>`).join('')}</div>`}).join('');
+ const get=idx.map(i=>B(i)>0?`<div class="sc pos2"><div class="row"><b>${esc(names[i])}</b><b class="pos">AED ${f(B(i))}</b></div><div class="sm">Total to receive</div></div>`:'').join('');
+ const done=(m.tr||[]).filter(x=>x.st).length;
+ const settle=card('<h3>Settlement</h3>'+((m.tr||[]).length?`<div class="sm" style="margin-bottom:8px">${done} of ${m.tr.length} payments paid or carried forward</div><h3>Need to pay</h3>${pay}<h3>Will receive</h3>${get}`:'<p class="sm">All settled. Nobody owes anyone.</p>'));
+ const ms=[...Array(6)].map((_,k)=>{const d=new Date(+month.slice(0,4),+month.slice(5)-6+k,1);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')}),mt=ms.map(x=>(D.months[x]||{}).total||0),mm=Math.max(...mt,1);
+ const chart=card('<h3>Last 6 months</h3><div class="cols">'+ms.map((x,i)=>`<div><span>${mt[i]?f(mt[i]).replace(/\.00$/,''):''}</span><i style="height:${mt[i]/mm*80}px;${x===month?'background:#B99AFF':''}"></i>${MN[+x.slice(5)-1].slice(0,3)}</div>`).join('')+'</div>');
+ const inv=card(`<h3>Invoices (${m.inv.length})</h3>`+(m.inv.length?m.inv.map(i=>`<div class="inv"><div class="row"><b>${esc(i.s)}</b><b>AED ${f(i.a)}</b></div><div class="sm">${esc(i.d)} · paid by ${esc(names[i.py])}${i.ct?' · '+esc(i.ct):''}</div>${i.ds||i.no?`<div class="sm">${esc(i.ds)}${i.ds&&i.no?' · ':''}${i.no?'No. '+esc(i.no):''}</div>`:''}</div>`).join(''):'<p class="sm">No invoices in this month.</p>'));
+ el.innerHTML=`<select id="mo" aria-label="Month">${opts}</select>${m.closed?'<div class="card"><span class="badge">Month closed</span></div>':''}${grid}${spend}${who}${settle}${chart}${inv}<div class="sm foot" id="ft"></div>`;
+ $('#mo').onchange=function(){month=this.value;view()};
+ tick();
+}
+function tick(){const ft=$('#ft');if(!ft)return;ft.textContent=(S&&S.updated?'Updated '+ago(S.updated)+' · ':'')+'refreshes automatically'+(status?' · '+status:'')}
+async function load(){
+ if(!KEY)return view();
+ try{
+  const r=await fetch(API+'/?k='+encodeURIComponent(KEY),{cache:'no-store'});
+  if(r.status===401){status='This link is not valid or was changed. Ask Fazal for the new link.';S=null;try{localStorage.removeItem('mv_snap')}catch(_){}}
+  else if(!r.ok)throw 0;
+  else{const j=await r.json();if(j.empty){S=null;status='Nothing shared yet.'}else{S=j;status='';try{localStorage.setItem('mv_snap',JSON.stringify(j))}catch(_){}}}
+ }catch(_){status=S?'offline, showing last saved data':'Could not load. Check your internet.'}
+ view();tick()}
+view(true);load();setInterval(load,30000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
+</script></body></html>

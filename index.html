@@ -336,4 +336,57 @@ return scanOCR(file)}
 if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 </script>
 <script src="exit.js?v=17"></script>
+<script>
+/* ===== Live share: pushes a read-only snapshot to the Cloudflare "share" Worker ===== */
+(()=>{
+const SHARE_URL='https://share.apfazal13.workers.dev';
+const LS=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k)||'';v===null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(_){}return ''};
+let timer=0,busy=0,last=LS('mess_share_hash');
+const hash=s=>{let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return String(h)+':'+s.length};
+const sset=t=>{const el=document.getElementById('shst');if(el)el.textContent=t};
+function snap(){
+ const nowM=today().slice(0,7),ms=new Set([nowM]);
+ all.forEach(i=>ms.add(i.date.slice(0,7)));
+ EX.forEach(r=>{if(r.type==='carry'){ms.add(r.mon);ms.add(r.next)}if(r.type==='close')ms.add(r.mon)});
+ const months={};
+ [...ms].filter(Boolean).sort().forEach(m=>{
+  const l=inM(m),c=calc(l),n=ids().filter(k=>on(k,m+'-31')).length;
+  months[m]={closed:isClosed(m),total:c.t,count:c.n,avg:n?Math.round(c.t/n):0,active:n,p:c.p,sh:c.sh,bal:c.bal,
+   hide:ids().map(k=>gone(k,c)),
+   tr:c.tr.map(x=>{const pd=EX.find(r=>r.type==='paid'&&r.mon===m&&r.from===x.from&&r.to===x.to&&r.amt===x.amt),cf=fcarry(m,x);return{from:x.from,to:x.to,amt:x.amt,st:pd?'paid':cf?'carried':'',on:pd?pd.date:cf?cf.next:''}}),
+   inv:l.map(i=>({d:i.date,s:i.shop||'',no:i.no||'',ds:i.desc||'',ct:i.cat||'',a:i.amt,py:i.payer}))};
+ });
+ return{v:1,names:M.slice(),cur:nowM,months};
+}
+window.messSnap=snap;
+async function push(force){
+ const tok=LS('mess_share_token');if(!tok||busy||typeof xdb==='undefined'||!xdb)return;
+ let body;try{body=JSON.stringify(snap())}catch(x){sset('Share error: '+x.message);return}
+ const h=hash(body);if(!force&&h===last)return;
+ busy=1;sset('Updating shared view…');
+ try{
+  const r=await fetch(SHARE_URL,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},body});
+  if(r.status===401)sset('Wrong admin token. Please check it.');
+  else if(!r.ok)sset('Share failed ('+r.status+').');
+  else{last=h;LS('mess_share_hash',h);LS('mess_share_time',String(Date.now()));sset(stTxt())}
+ }catch(_){sset('Offline. Will retry on the next change.')}
+ busy=0}
+const stTxt=()=>{const t=+LS('mess_share_time');return t?'Shared view updated '+new Date(t).toLocaleString([],{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'Not shared yet.'};
+const sched=()=>{clearTimeout(timer);timer=setTimeout(()=>push(false),2500)};
+const _go=go;go=function(){const r=_go.apply(this,arguments);sched();return r};
+const _rep=rep;
+rep=()=>_rep()+`<div class="card np"><h3>Live share (read-only)</h3><div class="sm" style="margin-bottom:8px">Members open one link and always see the latest report. They cannot change anything.</div>
+<label>Admin token (stays on this phone only)</label><input id="shtok" type="password" autocomplete="off" placeholder="${LS('mess_share_token')?'Saved. Type to replace':'Paste ADMIN_TOKEN'}">
+<label>Viewer key (goes inside the link)</label><input id="shkey" autocomplete="off" placeholder="${LS('mess_share_view')?'Saved. Type to replace':'Paste VIEW_KEY'}">
+<button class="big" onclick="shSave()">Save &amp; update now</button>
+<button class="alt" style="width:100%;margin-top:10px" onclick="shCopy()">Copy viewer link</button>
+<div id="shst" class="sm" style="margin-top:8px">${stTxt()}</div></div>`;
+window.shSave=()=>{const t=($('#shtok').value||'').trim(),k=($('#shkey').value||'').trim();if(t)LS('mess_share_token',t);if(k)LS('mess_share_view',k);
+ if(!LS('mess_share_token'))return sset('Enter the admin token first.');LS('mess_share_hash',null);last='';push(true)};
+window.shCopy=async()=>{const k=LS('mess_share_view');if(!k)return sset('Save the viewer key first.');
+ const u=new URL('view.html',location.href).href+'?k='+encodeURIComponent(k);
+ try{await navigator.clipboard.writeText(u);toast('Viewer link copied')}catch(_){prompt('Copy this link',u)}};
+})();
+</script>
+
 </body></html>
