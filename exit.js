@@ -30,11 +30,7 @@ function calc(l){const n=M.length,p=Array(n).fill(0);l.forEach(i=>p[i.payer]+=i.
 const sh=shs(l),t=p.reduce((a,b)=>a+b,0),bal=p.map((x,i)=>x-sh[i]),d=[],c=[],tr=[],co=Array(n).fill(0);
 /* opening balance: amounts carried forward from the previous month (same total both sides, so it stays balanced) */
 if(l.mon)EX.filter(r=>r.type==='carry'&&r.next===l.mon&&r.from<n&&r.to<n).forEach(r=>{co[r.from]-=r.amt;co[r.to]+=r.amt;bal[r.from]-=r.amt;bal[r.to]+=r.amt});
-/* a member with a saved final settlement is treated as paid up for the invoices inside that settlement period */
-EX.filter(x=>x.type==='exit').forEach(x=>{const k=x.member,iv=l.filter(i=>i.payer===k||pt(k,i)),S=iv.filter(i=>i.date>=(x.from||'0000-00-00')&&i.date<=x.date);if(!S.length)return;
-const a=S.length===iv.length?bal[k]:S.reduce((s,i)=>s+(i.payer===k?i.amt:0),0)-shs(S)[k];let r=Math.abs(a);
-bal.map((b,i)=>[i,b]).filter(([i,b])=>i!==k&&(a<0?b>0:b<0)).sort((u,v)=>Math.abs(v[1])-Math.abs(u[1])).forEach(([i,b])=>{const m=Math.min(r,Math.abs(b));bal[i]+=a<0?-m:m;r-=m});
-bal[k]+=a<0?Math.abs(a)-r:-(Math.abs(a)-r)});
+/* FIX: a saved final settlement no longer moves money onto other members. Balances stay real; only 'Mark as paid' settles a payment. */
 bal.forEach((x,i)=>x<0?d.push([i,-x]):x>0&&c.push([i,x]));
 while(d.length&&c.length){d.sort((a,b)=>b[1]-a[1]);c.sort((a,b)=>b[1]-a[1]);const m=Math.min(d[0][1],c[0][1]);tr.push({from:d[0][0],to:c[0][0],amt:m});d[0][1]-=m;c[0][1]-=m;if(!d[0][1])d.shift();if(!c[0][1])c.shift()}
 return{p,t,sh,bal,tr,n:l.length,co}}
@@ -112,7 +108,7 @@ await rq(xs('readwrite').add({type:'join',member:M.length,name:n,date:d,ts:Date.
 
 /* ---- hide members who have left AND are fully settled (nothing owed either way); one tap shows them again ---- */
 let SHL=false;
-const gone=(k,c)=>!!st(k)&&c.bal[k]===0;
+const gone=(k,c)=>!!st(k)&&(c.bal[k]===0||c.tr.filter(x=>x.from===k||x.to===k).every(x=>EX.some(r=>r.type==='paid'&&r.mon===mon&&r.from===x.from&&r.to===x.to&&r.amt===x.amt)||fcarry(mon,x)));
 const mcc=()=>calc(inM(mon));
 vis=(k,c)=>SHL||!gone(k,c);
 vx=c=>{const n=ids().filter(k=>gone(k,c)).length;return n?`<button class="mini alt np" style="margin-top:10px" onclick="tsh()">${SHL?'Hide':'Show'} settled members (${n})</button>`:''};
